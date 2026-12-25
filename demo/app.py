@@ -4,7 +4,7 @@ Civic checker web server (FastAPI).
     GET  /                    -> the drag-and-drop page (index.html)
     POST /predict             -> photo in, a ticket number out; the photo is then checked beside the website
     GET  /progress/<ticket>   -> how far that photo is (the page asks this every 1.5 seconds), and at the end the answer:
-                                 every vehicle's box + Civic score (and the whole-photo score)
+                                 every vehicle's box + Civic score
     GET  /dinov3-licence      -> Meta's licence for DINOv3
     GET  /health              -> "ok" (the host checks this to know the server is alive)
 
@@ -74,12 +74,11 @@ def check(job, data):
             return
         box = [img]
         del img                                             # hand the photo over: nothing here holds on to it
-        (width, height), cars, whole = P.check_photo(box.pop(), lambda car, cars: job.update(step="checking", car=car, cars=cars))
+        (width, height), cars = P.check_photo(box.pop(), lambda car, cars: job.update(step="checking", car=car, cars=cars))
         job["answer"] = {
             "width": width, "height": height,
             "cars": [{"box": [round(v, 1) for v in c["box"]], "yolo": c["yolo"], "yolo_conf": round(c["yolo_conf"], 3),
                       "civic": round(c["civic"], 4)} for c in cars],
-            "whole_photo_civic": None if whole is None else round(whole, 4),
             "seconds": round(time.time() - job["start"], 2),
         }
     except Exception:

@@ -4,7 +4,7 @@ Same steps as civic_detect.py, but every step Ultralytics used to hide is writte
 Tested against the original Ultralytics + Keras version: identical boxes and scores on 44 photos.
 
     from pipeline import check_photo
-    size, cars, whole = check_photo(Image.open("street.jpg").convert("RGB"))
+    size, cars = check_photo(Image.open("street.jpg").convert("RGB"))
 
   1. letterbox   shrink the long side to 640 (keep the shape), grey padding only up to a multiple of 32
   2. YOLO        yolov8n.onnx -> one raw guess per grid spot (6,300 for a 640 x 480 photo),
@@ -146,7 +146,7 @@ def detect_vehicles(a):
 
 def cut_out_cars(img):
     """The same steps as in the practice exam: YOLO looks at the full-size photo, and every vehicle that is big enough is cut
-    out of it without margin (whole pixels). Returns the cars, their 384 x 384 pictures and the 384 x 384 picture of the whole photo."""
+    out of it without margin (whole pixels). Returns the cars and their 384 x 384 pictures."""
     a = np.asarray(img if img.mode == "RGB" else img.convert("RGB"))
     del img
     cars, pictures = [], []
@@ -156,19 +156,17 @@ def cut_out_cars(img):
             continue
         cars.append({"box": (x0, y0, x1, y1), "yolo": name, "yolo_conf": conf})
         pictures.append(ready(a[y0:y1, x0:x1]))
-    return cars, pictures, ready(a)
+    return cars, pictures
 
 
 def check_photo(img, tell=lambda car, cars: None):
-    """All cars with their Civic score, and the score of the whole photo (None when there is no car).
+    """The photo's size and all cars with their Civic score.
     The big photo is let go before the Civic model starts, to stay far below 512 MB.
-    tell(3, 8) is called before car 3 of 8 is checked, so the page can show how far it is; tell(0, 8) = now the whole photo."""
+    tell(3, 8) is called before car 3 of 8 is checked, so the page can show how far it is."""
     size, box = img.size, [img]
     del img
-    cars, pictures, whole = cut_out_cars(box.pop())
+    cars, pictures = cut_out_cars(box.pop())
     for n, (c, x) in enumerate(zip(cars, pictures), 1):
         tell(n, len(cars))
         c["civic"] = civic_score(x)
-    if cars:
-        tell(0, len(cars))
-    return size, cars, civic_score(whole) if cars else None
+    return size, cars
