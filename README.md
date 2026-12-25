@@ -4,7 +4,7 @@ A self-taught computer vision project: a model that looks at a car photo and dec
 
 Built with **Keras 3 on the PyTorch backend**. The first models were trained on a laptop GPU (RTX 4050, 6 GB), the newest one on Kaggle's free GPUs.
 
-**Live demo:** https://civic-classifier.onrender.com (a small free server: the first visit can take a minute, then about 6 seconds per car)
+**Live demo:** https://civic-classifier.onrender.com (a small free server: the first visit can take a minute, then 5 to 10 seconds per car)
 
 ![Detect every car, then check each one](detect_then_classify.jpg)
 *My own street photo: YOLO finds each vehicle, then my Civic model checks each box (green = Civic). Number plates are blurred.*
