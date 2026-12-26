@@ -24,6 +24,9 @@
   .bar i { display:block; height:100%; width:30%; background:var(--accent); border-radius:3px; animation:slide 1.2s ease-in-out infinite; }
   @keyframes slide { 0% { margin-left:-30%; } 100% { margin-left:100%; } }
   #status { margin:16px 0 8px; font-weight:600; min-height:1.5em; }
+  #sendbtn { margin:0 0 14px; padding:10px 16px; border:0; border-radius:8px; background:#185FA5; color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  #sendbtn:disabled { opacity:.6; cursor:default; }
+  #sendbtn[hidden] { display:none; }
   canvas { width:100%; height:auto; border-radius:12px; display:none; background:#000; }
   #saw { display:none; margin:20px 0 10px; font-weight:600; }
   .cars { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px 14px; }
@@ -61,6 +64,7 @@
 
   <div id="busy"><span class="spin"></span><span id="busytext">Checking…</span><span class="bar"><i></i></span></div>
   <div id="status" aria-live="polite"></div>
+  <button id="sendbtn" type="button" hidden></button>
   <canvas id="view"></canvas>
   <p id="saw">What the Civic model saw: each car cut out, padded to 384 × 384</p>
   <ul class="cars" id="cars"></ul>
@@ -106,7 +110,9 @@ const drop = document.getElementById("drop"), file = document.getElementById("fi
 const statusEl = document.getElementById("status"), canvas = document.getElementById("view");
 const list = document.getElementById("cars"), saw = document.getElementById("saw");
 const busy = document.getElementById("busy"), busyText = document.getElementById("busytext");
+const sendBtn = document.getElementById("sendbtn");
 let working = false, timer = null, now = "";
+let missed = null;      // the photo where no vehicle was found; it only leaves the browser again if the visitor presses the button
 
 // one photo at a time: while a photo is being checked, new photos are ignored
 function setBusy(on) {
@@ -132,21 +138,44 @@ async function check(f) {
   if (working) return;
   if (!f.type.startsWith("image/")) { statusEl.textContent = "Please choose a photo (JPG or PNG)."; return; }
   list.innerHTML = ""; saw.style.display = "none"; canvas.style.display = "none";
-  statusEl.textContent = ""; setBusy(true);
+  statusEl.textContent = ""; offerSend(null); setBusy(true);
   const body = new FormData(); body.append("photo", f);
   let res;
   try {
     const r = await fetch("/predict", { method: "POST", body });
     const sent = await r.json();
     if (!r.ok) throw new Error(sent.detail || "Something went wrong.");
-    res = await answer(sent.ticket);
+    res = await answer(sent.ticket, (job) => { now = job.step === "waiting" ? "another photo is being checked first…"
+                                                   : job.step === "detecting" ? "detecting cars…"
+                                                   : `checking car ${job.car} of ${job.cars}…`; });
   } catch (err) { setBusy(false); statusEl.textContent = "Error: " + err.message; return; }
   setBusy(false);
+  if (res.can_send) offerSend(f);
   await draw(f, res);
 }
 
-// ask the server every 1.5 seconds how far it is, show that it is still running, and return the answer when it is ready
-async function answer(ticket) {
+// show the send button for this photo, or hide it (null)
+function offerSend(f) {
+  missed = f; sendBtn.hidden = !f; sendBtn.disabled = false;
+  sendBtn.textContent = "Send this photo to help improve it";
+}
+
+sendBtn.addEventListener("click", async () => {
+  const f = missed;
+  sendBtn.disabled = true; sendBtn.textContent = "Sending…";
+  let sent = false, text = "Could not send, try again";
+  try {
+    const body = new FormData(); body.append("photo", f, "photo");   // the file's own name is not sent
+    const r = await fetch("/send-missed", { method: "POST", body });
+    if (r.status === 409) text = "Drop the photo again first";
+    if (r.ok) { await answer((await r.json()).ticket); sent = true; text = "Sent, thank you!"; }
+  } catch (err) { }                                                  // no internet or the server could not send it
+  if (missed !== f) return;                                          // the visitor already moved on to another photo
+  sendBtn.disabled = sent; sendBtn.textContent = text;
+});
+
+// ask the server every 1.5 seconds how far it is, tell the page about it, and return the answer when it is ready
+async function answer(ticket, tell = () => {}) {
   for (let silent = 0; ;) {
     await new Promise((go) => setTimeout(go, 1500));
     let r, job;
@@ -155,9 +184,7 @@ async function answer(ticket) {
     if (!r.ok) throw new Error(job.detail || "Something went wrong.");
     if (job.error) throw new Error(job.error);
     if (job.answer) return job.answer;
-    now = job.step === "waiting" ? "another photo is being checked first…"
-        : job.step === "detecting" ? "detecting cars…"
-        : `checking car ${job.car} of ${job.cars}…`;
+    tell(job);
   }
 }
 
